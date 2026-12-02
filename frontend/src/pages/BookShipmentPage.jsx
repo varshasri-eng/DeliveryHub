@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams, useSearchParams, Link } from "react-router-dom";
+import { useParams, useSearchParams, useNavigate, useLocation, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { FiArrowLeft, FiCheckCircle, FiDownload, FiGlobe, FiMinus, FiPlus } from "react-icons/fi";
 import { getService } from "../api/services";
 import { createShipment, createGuestShipment, validateOfferCode, getPostalLookup } from "../api/shipments";
 import { useAuth } from "../context/AuthContext";
 import { formatMoney } from "../utils/money";
+import { bookingPath, slugify, tierSlug, subServiceSlug } from "../utils/bookingUrl";
 import usePageMeta from "../utils/pageMeta";
 import { downloadShipmentSummary } from "../utils/shipmentSummary";
 
@@ -390,7 +391,15 @@ function AutoApplyOffer({ code, ready, apply }) {
 }
 
 export default function BookShipmentPage() {
-  const { slug } = useParams();
+  const params = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // New URLs: /book/<direction>/<service>/<option>/<sub-service>. Old URLs: /services/<service>/book
+  const segments = (params["*"] || "").split("/").filter(Boolean);
+  const slug = params.slug || segments[1];
+  const tierParam = params.slug ? null : segments[2];
+  const subParam = params.slug ? null : segments[3];
+  const urlSubSlug = useRef(subParam);
   const [searchParams] = useSearchParams();
   const { customer } = useAuth();
 
@@ -413,7 +422,7 @@ export default function BookShipmentPage() {
   const [submitting, setSubmitting] = useState(false);
   const [booked, setBooked] = useState(null);
 
-  const requestedTierId = Number(searchParams.get("tier"));
+  const [requestedTierId] = useState(() => Number(searchParams.get("tier")));
   const [selectedTierId, setSelectedTierId] = useState(null);
   const [selectedSubserviceId, setSelectedSubserviceId] = useState(null);
   const [selectedCarrier, setSelectedCarrier] = useState("");
@@ -431,10 +440,16 @@ export default function BookShipmentPage() {
         setService(svc);
         const tiers = svc.pricing_tiers || [];
         const carrierLayout = getCarrierNames(svc).length > 0;
-        setSelectedCarrier("");
+        const urlTier = tierParam ? tiers.find((t) => tierSlug(t) === tierParam) : null;
+        const urlCarrier = carrierLayout && subParam
+          ? getCarrierNames(svc).find((name) => slugify(name) === subParam) || ""
+          : "";
+        setSelectedCarrier(urlCarrier);
         setSelectedTierId((current) => (
           tiers.some((t) => t.id === current)
             ? current
+            : urlTier
+              ? urlTier.id
             : tiers.some((t) => t.id === requestedTierId)
               ? requestedTierId
               : carrierLayout ? null : tiers[0]?.id ?? null
@@ -470,6 +485,11 @@ export default function BookShipmentPage() {
         // weight x carrier: the carrier picks the sub-service, no default
         return subservices.find((item) => item.name === selectedCarrier)?.id ?? null;
       }
+      if (subservices.length > 0 && urlSubSlug.current) {
+        const wanted = subservices.find((item) => subServiceSlug(item) === urlSubSlug.current);
+        urlSubSlug.current = null;
+        if (wanted) return wanted.id;
+      }
       return subservices.some((subservice) => subservice.id === current)
         ? current
         : subservices[0]?.id ?? null;
@@ -495,6 +515,20 @@ export default function BookShipmentPage() {
       : "";
     setSender((prev) => ({ ...prev, name: prev.name || customer.name || "", phone: prev.phone || phone }));
   }, [customer]);
+
+  // Keep the address bar in step with the choices: route, service, option, sub-service.
+  useEffect(() => {
+    if (!service) return;
+    const picked = service.pricing_tiers?.find((t) => t.id === selectedTierId);
+    const sub = picked?.sub_services?.find((item) => item.id === selectedSubserviceId);
+    const path = bookingPath(service, picked, sub);
+    const query = new URLSearchParams(location.search);
+    query.delete("tier");
+    const search = query.toString() ? `?${query.toString()}` : "";
+    if (location.pathname !== path || location.search !== search) {
+      navigate(`${path}${search}`, { replace: true });
+    }
+  }, [service, selectedTierId, selectedSubserviceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (notFound) {
     return (

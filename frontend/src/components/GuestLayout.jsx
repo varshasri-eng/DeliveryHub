@@ -97,7 +97,7 @@ export default function GuestLayout() {
       </nav>
 
       <main className="flex-1">
-        <div key={location.pathname} className="page-enter">
+        <div key={location.pathname.startsWith("/book/") ? "book" : location.pathname} className="page-enter">
           <Outlet />
         </div>
       </main>

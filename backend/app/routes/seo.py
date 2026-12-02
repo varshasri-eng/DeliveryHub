@@ -22,7 +22,8 @@ def sitemap():
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     pages = [("/", "1.0"), ("/services", "0.9"), ("/track", "0.5")]
     for service in ServiceType.query.filter_by(is_active=True).order_by(ServiceType.display_order).all():
-        pages.append((f"/services/{service.slug}/book", "0.8"))
+        direction = "india-to-usa" if service.route_direction == "IN_TO_US" else "usa-to-india"
+        pages.append((f"/book/{direction}/{service.slug}", "0.8"))
 
     body = "".join(
         f"<url><loc>{escape(SITE_URL + path)}</loc><lastmod>{today}</lastmod><priority>{priority}</priority></url>"

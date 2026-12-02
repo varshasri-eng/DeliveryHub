@@ -77,6 +77,13 @@ def _apply_form(link, form, files):
     if not link.offer_code_id or not link.service_slug:
         return "Choose an offer code and a service."
 
+    if "option_slug" in form:
+        link.option_slug = (form.get("option_slug") or "").strip()[:255] or None
+    if "sub_slug" in form:
+        link.sub_slug = (form.get("sub_slug") or "").strip()[:255] or None
+    if not link.option_slug:
+        link.sub_slug = None
+
     if "headline" in form:
         link.headline = (form.get("headline") or "").strip()[:150] or None
     link.show_popup = _as_bool(form.get("show_popup"), link.show_popup or False)

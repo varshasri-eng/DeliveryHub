@@ -10,6 +10,8 @@ class OfferLink(db.Model):
         db.Integer, db.ForeignKey("offer_codes.id", ondelete="CASCADE"), nullable=False
     )
     service_slug = db.Column(db.String(255), nullable=False)
+    option_slug = db.Column(db.String(255))
+    sub_slug = db.Column(db.String(255))
     headline = db.Column(db.String(150))
     image_path = db.Column(db.String(255))
     show_popup = db.Column(db.Boolean, nullable=False, default=False)
@@ -25,7 +27,16 @@ class OfferLink(db.Model):
 
     @property
     def link(self):
-        return f"/services/{self.service_slug}/book?offer={self.offer_code.code}"
+        # /book/<direction>/<service>[/<option>[/<sub-service>]]?offer=CODE
+        from app.models.service_type import ServiceType
+        service = ServiceType.query.filter_by(slug=self.service_slug).first()
+        direction = "india-to-usa" if service and service.route_direction == "IN_TO_US" else "usa-to-india"
+        parts = [direction, self.service_slug]
+        if self.option_slug:
+            parts.append(self.option_slug)
+            if self.sub_slug:
+                parts.append(self.sub_slug)
+        return f"/book/{'/'.join(parts)}?offer={self.offer_code.code}"
 
     def to_dict(self):
         return {
@@ -34,6 +45,8 @@ class OfferLink(db.Model):
             "code": self.offer_code.code if self.offer_code else None,
             "discount_percent": float(self.offer_code.discount_percent) if self.offer_code else None,
             "service_slug": self.service_slug,
+            "option_slug": self.option_slug,
+            "sub_slug": self.sub_slug,
             "headline": self.headline,
             "image_url": self.image_path,
             "show_popup": self.show_popup,

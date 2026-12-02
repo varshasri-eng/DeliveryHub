@@ -1,13 +1,25 @@
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { FiCopy, FiEdit2, FiTrash2 } from "react-icons/fi";
+import { FiEdit2, FiTrash2 } from "react-icons/fi";
 import { listOfferCodes } from "../../api/admin";
 import { getServices } from "../../api/services";
 import { createOfferLink, deleteOfferLink, listOfferLinks, updateOfferLink } from "../../api/offerLinks";
 import { resolveMediaUrl } from "../../utils/media";
+import { tierSlug, subServiceSlug } from "../../utils/bookingUrl";
+
+// Each platform gets its own tagged link, so you can see where visitors came from.
+const PLATFORMS = [
+  { id: "facebook", label: "Facebook", medium: "social" },
+  { id: "instagram", label: "Instagram", medium: "social" },
+  { id: "whatsapp", label: "WhatsApp", medium: "messaging" },
+  { id: "x", label: "X (Twitter)", medium: "social" },
+  { id: "youtube", label: "YouTube", medium: "social" },
+  { id: "email", label: "Email", medium: "email" },
+  { id: "other", label: "Other", medium: "referral" },
+];
 
 const EMPTY = {
-  offer_code_id: "", service_slug: "", headline: "", show_popup: false,
+  offer_code_id: "", service_slug: "", option_slug: "", sub_slug: "", headline: "", show_popup: false,
   popup_start: "", popup_end: "", is_active: true,
 };
 
@@ -49,6 +61,7 @@ export default function AdminOfferLinks() {
     setEditingId(link.id);
     setForm({
       offer_code_id: String(link.offer_code_id), service_slug: link.service_slug,
+      option_slug: link.option_slug || "", sub_slug: link.sub_slug || "",
       headline: link.headline || "", show_popup: link.show_popup,
       popup_start: toLocalInput(link.popup_start), popup_end: toLocalInput(link.popup_end),
       is_active: link.is_active,
@@ -62,6 +75,8 @@ export default function AdminOfferLinks() {
     const data = new FormData();
     data.append("offer_code_id", form.offer_code_id);
     data.append("service_slug", form.service_slug);
+    data.append("option_slug", form.option_slug);
+    data.append("sub_slug", form.sub_slug);
     data.append("headline", form.headline);
     data.append("show_popup", form.show_popup ? "true" : "false");
     data.append("is_active", form.is_active ? "true" : "false");
@@ -89,11 +104,18 @@ export default function AdminOfferLinks() {
     catch { toast.error("Could not delete."); }
   };
 
-  const copy = async (link) => {
-    const url = `${window.location.origin}${link.link}`;
-    try { await navigator.clipboard.writeText(url); toast.success("Link copied."); }
+  const copy = async (link, platformId) => {
+    const platform = PLATFORMS.find((p) => p.id === platformId);
+    const tag = platform
+      ? `&utm_source=${platform.id}&utm_medium=${platform.medium}&utm_campaign=${encodeURIComponent(link.code)}`
+      : "";
+    const url = `${window.location.origin}${link.link}${tag}`;
+    try { await navigator.clipboard.writeText(url); toast.success(platform ? `${platform.label} link copied.` : "Link copied."); }
     catch { window.prompt("Copy this link:", url); }
   };
+
+  const pickedService = services.find((s) => s.slug === form.service_slug);
+  const pickedTier = (pickedService?.pricing_tiers || []).find((t) => tierSlug(t) === form.option_slug);
 
   const preview = file ? URL.createObjectURL(file) : (!removeImage && existingImage ? resolveMediaUrl(existingImage) : null);
   const input = "w-full rounded-lg border border-gray-200 px-3 py-2 text-sm";
@@ -114,11 +136,31 @@ export default function AdminOfferLinks() {
           </select>
         </label>
         <label className="text-sm font-semibold text-gray-700">Service
-          <select required value={form.service_slug} onChange={set("service_slug")} className={`${input} mt-1`}>
+          <select required value={form.service_slug}
+            onChange={(e) => setForm((f) => ({ ...f, service_slug: e.target.value, option_slug: "", sub_slug: "" }))}
+            className={`${input} mt-1`}>
             <option value="">Choose…</option>
             {services.map((s) => <option key={s.slug} value={s.slug}>{s.name} ({s.route_direction === "IN_TO_US" ? "India → USA" : "USA → India"})</option>)}
           </select>
         </label>
+        {(pickedService?.pricing_tiers || []).length > 0 && (
+          <label className="text-sm font-semibold text-gray-700">Delivery option (optional)
+            <select value={form.option_slug}
+              onChange={(e) => setForm((f) => ({ ...f, option_slug: e.target.value, sub_slug: "" }))}
+              className={`${input} mt-1`}>
+              <option value="">Customer chooses</option>
+              {pickedService.pricing_tiers.map((t) => <option key={t.id} value={tierSlug(t)}>{t.tier_name}</option>)}
+            </select>
+          </label>
+        )}
+        {(pickedTier?.sub_services || []).length > 0 && (
+          <label className="text-sm font-semibold text-gray-700">Sub-service (optional)
+            <select value={form.sub_slug} onChange={set("sub_slug")} className={`${input} mt-1`}>
+              <option value="">Customer chooses</option>
+              {pickedTier.sub_services.map((s) => <option key={s.id} value={subServiceSlug(s)}>{s.name}</option>)}
+            </select>
+          </label>
+        )}
         <label className="text-sm font-semibold text-gray-700 md:col-span-2">Banner headline (optional)
           <input value={form.headline} onChange={set("headline")} maxLength={150} placeholder="e.g. Diwali special: 10% off document shipping" className={`${input} mt-1`} />
         </label>
@@ -175,7 +217,13 @@ export default function AdminOfferLinks() {
                 {l.popup_start || l.popup_end ? ` · ${l.popup_start ? new Date(l.popup_start).toLocaleDateString() : "now"} to ${l.popup_end ? new Date(l.popup_end).toLocaleDateString() : "no end"}` : ""}
               </p>
             </div>
-            <button onClick={() => copy(l)} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold"><FiCopy /> Copy link</button>
+            <select value="" aria-label="Copy link for a platform"
+              onChange={(e) => { if (e.target.value) copy(l, e.target.value === "plain" ? null : e.target.value); }}
+              className="rounded-lg border border-gray-200 px-2 py-2 text-xs font-semibold">
+              <option value="">Copy link for…</option>
+              <option value="plain">Plain link</option>
+              {PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
             <button onClick={() => edit(l)} className="rounded-lg border border-gray-200 p-2 text-gray-600" aria-label="Edit"><FiEdit2 /></button>
             <button onClick={() => remove(l)} className="rounded-lg border border-red-100 p-2 text-red-600" aria-label="Delete"><FiTrash2 /></button>
           </div>

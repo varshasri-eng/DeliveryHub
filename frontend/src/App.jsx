@@ -96,6 +96,7 @@ export default function App() {
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/services/:slug" element={<ServiceDetailPage />} />
           <Route path="/services/:slug/book" element={<BookShipmentPage />} />
+          <Route path="/book/*" element={<BookShipmentPage />} />
           <Route path="/track" element={<TrackShipmentPage />} />
         </Route>
 
